@@ -1,0 +1,38 @@
+name: PixelPaws Automated Factory
+
+on:
+  schedule:
+    - cron: '0 10,18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  produce:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Run Automated Factory
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZAZZLE_ID: ${{ secrets.ZAZZLE_ID }}
+        run: python bot.py
+
+      - name: Save generated designs to repo
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "PixelPaws Bot"
+          git add designs/ latest_product.json
+          git commit -m "Auto-generate new PixelPawsGear design" || exit 0
+          git push

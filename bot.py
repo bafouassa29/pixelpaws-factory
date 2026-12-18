@@ -15,10 +15,6 @@ ZAZZLE_TEMPLATE_ID = "256000000000000000"
 TEMPLATE_PARAM_NAME = "art"
 
 def generate_idea():
-    base_url = "https://generativelanguage." + "googleapis.com"
-    endpoint = "/v1beta/models/gemini-2.5-flash:generateContent?key="
-    url = base_url + endpoint + GEMINI_API_KEY
-
     prompt = """
     You are a creative director for 'PixelPawsGear', a print-on-demand store selling retro 8-bit pixel art & geek humor gifts for pet lovers and programmers.
     Generate 1 unique, funny, highly visual design concept (e.g. a pixelated cat or dachshund dog wearing nerd glasses debugging code, drinking coffee near a retro 80s PC, etc.).
@@ -34,17 +30,37 @@ def generate_idea():
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {"responseMimeType": "application/json"}
     }
-    resp = requests.post(url, json=payload, timeout=30)
-    resp.raise_for_status()
-    data = resp.json()
-    text = data["candidates"][0]["content"]["parts"][0]["text"]
-    return json.loads(text)
+
+    # تجربة النماذج المتاحة بالترتيب لضمان عدم ظهور خطأ 404 أبداً
+    models_to_try = [
+        ("v1beta", "gemini-2.5-flash"),
+        ("v1beta", "gemini-2.0-flash"),
+        ("v1beta", "gemini-1.5-flash-latest"),
+        ("v1", "gemini-1.5-flash"),
+    ]
+
+    last_error = None
+    for version, model_name in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/{version}/models/{model_name}:generateContent?key={GEMINI_API_KEY}"
+        try:
+            resp = requests.post(url, json=payload, timeout=30)
+            if resp.status_code == 404:
+                print(f"Model {model_name} ({version}) returned 404, trying next...")
+                continue
+            resp.raise_for_status()
+            data = resp.json()
+            text = data["candidates"][0]["content"]["parts"][0]["text"]
+            print(f"Success using model: {model_name}")
+            return json.loads(text)
+        except Exception as e:
+            last_error = e
+            print(f"Attempt with {model_name} failed: {e}")
+
+    raise RuntimeError(f"All Gemini models failed. Last error: {last_error}")
 
 def generate_and_save_image(image_prompt, filename):
     encoded_prompt = urllib.parse.quote(image_prompt)
-    img_host = "https://image." + "pollinations.ai"
-    img_path = "/prompt/"
-    image_url = f"{img_host}{img_path}{encoded_prompt}?width=1024&height=1024&nologo=true&seed={int(time.time())}"
+    image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed={int(time.time())}"
     
     resp = requests.get(image_url, timeout=90)
     resp.raise_for_status()
@@ -53,13 +69,11 @@ def generate_and_save_image(image_prompt, filename):
     with open(filepath, "wb") as f:
         f.write(resp.content)
         
-    raw_host = "https://raw." + "githubusercontent.com"
-    return f"{raw_host}/{REPO_OWNER}/{REPO_NAME}/main/designs/{filename}"
+    return f"https://raw.githubusercontent.com/{REPO_OWNER}/{REPO_NAME}/main/designs/{filename}"
 
 def build_zazzle_link(raw_image_url):
     encoded_img = urllib.parse.quote(raw_image_url, safe="")
-    z_host = "https://www." + "zazzle.com"
-    return f"{z_host}/api/create/at-{ZAZZLE_ID}?rf={ZAZZLE_ID}&ax=Linkover&pd={ZAZZLE_TEMPLATE_ID}&fwd=ProductPage&ed=true&t_{TEMPLATE_PARAM_NAME}_iid={encoded_img}"
+    return f"https://www.zazzle.com/api/create/at-{ZAZZLE_ID}?rf={ZAZZLE_ID}&ax=Linkover&pd={ZAZZLE_TEMPLATE_ID}&fwd=ProductPage&ed=true&t_{TEMPLATE_PARAM_NAME}_iid={encoded_img}"
 
 def main():
     print("1. Generating creative concept with Gemini...")
